@@ -937,14 +937,24 @@ function syncCoachReviewToReplay(ply){
 function takeoverReviewedGame(){
  const pgn=(replayState&&replayState.fullPgn)?replayState.fullPgn:game.pgn();if(!pgn){toast('No reviewed PGN is available.');return;}
  const loaded=game.load_pgn(pgn);if(!loaded){toast('Could not load this reviewed game into the board.');return;}
- botMode=true;aiFinishActive=true;botThinking=false;botGameToken++;manualGameResult=null;humanSide='w';ratingEligible=false;selected=null;targets=[];
- document.getElementById('aiFinishControls')?.classList.remove('hidden');
- const button=document.getElementById('aiFinishBtn');if(button)button.textContent='⏸ Stop AI takeover';
- document.getElementById('gameModeEyebrow').textContent='AI finishing reviewed game';
- document.getElementById('gameTitle').textContent='AI finishes this game';
- document.getElementById('gameHelpText').textContent='Stockfish will play both sides from the reviewed position. Stop anytime to continue manually.';
- drawBoard();renderMoves();updateStatus();toast('AI takeover started from the reviewed game position.');
- scheduleBotMove();
+ // If the reviewed score ends in mate/draw, roll back the final ply so the
+ // continuation is playable rather than starting from a terminal position.
+ if(game.game_over()&&game.history().length)game.undo();
+ const prior=document.getElementById('reviewBotChooser');if(prior)prior.remove();
+ const overlay=document.createElement('div');overlay.id='reviewBotChooser';overlay.className='modalOverlay';overlay.innerHTML='<div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="reviewBotChooserTitle"><h2 id="reviewBotChooserTitle">Continue this game against a bot</h2><p class="muted">You play one side. The selected Stockfish opponent plays the other—never bot vs bot.</p><label for="reviewBotDifficulty">Bot difficulty</label><select id="reviewBotDifficulty" class="field">'+BOT_PROFILES.map((b,i)=>'<option value="'+i+'">'+b.name+' · '+b.level+'</option>').join('')+'</select><label for="reviewBotSide">Play as</label><select id="reviewBotSide" class="field"><option value="w">White</option><option value="b">Black</option></select><div class="actions"><button class="secondary" type="button" onclick="document.getElementById(\'reviewBotChooser\').remove()">Cancel</button><button class="primary" type="button" id="reviewBotStart">Play against bot</button></div></div>';
+ document.body.appendChild(overlay);
+ document.getElementById('reviewBotStart').onclick=()=>{
+  selectedBot=BOT_PROFILES[Number(document.getElementById('reviewBotDifficulty').value)]||BOT_PROFILES[0];
+  humanSide=document.getElementById('reviewBotSide').value;
+  botMode=true;aiFinishActive=false;botThinking=false;botGameToken++;manualGameResult=null;ratingEligible=false;selected=null;targets=[];replayState=null;currentGameId=Date.now();
+  overlay.remove();document.getElementById('aiFinishControls')?.classList.remove('hidden');
+  const button=document.getElementById('aiFinishBtn');if(button)button.textContent='🤖 Let AI finish this game';
+  document.getElementById('gameModeEyebrow').textContent='Continue reviewed game vs '+selectedBot.name;
+  document.getElementById('gameTitle').textContent='You vs '+selectedBot.name;
+  document.getElementById('gameHelpText').textContent='You are '+(humanSide==='w'?'White':'Black')+'. '+selectedBot.name+' plays only the opponent side. Choose another difficulty by restarting from Game Review.';
+  flipped=humanSide==='b';showGame();renderMoves();updateStatus();toast('Continuation ready: you play '+(humanSide==='w'?'White':'Black')+' against '+selectedBot.name+'.');
+  if(game.turn()!==humanSide)scheduleBotMove();
+ };
 }
 function getReviewSaved(mode){
   const pgn=currentAnalysisPGN();
